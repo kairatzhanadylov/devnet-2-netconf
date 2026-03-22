@@ -1,0 +1,65 @@
+### 2. Подключение через терминал (Port 830)
+[cite_start]**Вопрос:** Как подключиться к NETCONF вручную без Python?[cite: 521].
+* [cite_start]**Решение:** Используйте SSH с указанием порта 830 и подсистемы `netconf`[cite: 521, 524]:
+    [cite_start]`ssh cisco@192.168.56.101 -p 830 -s netconf`[cite: 524].
+* [cite_start]**Важно:** Для завершения сессии роутер ждет специальный разделитель `]]>]]>`[cite: 527].
+
+### 3. Использование ncclient (Python)
+[cite_start]**Задача:** Установить библиотеку и создать базовое подключение[cite: 632, 637].
+* [cite_start]**Установка:** `pip3 install ncclient`[cite: 635].
+* **Решение (код подключения):**
+    ```python
+    from ncclient import manager
+    m = manager.connect(
+        host="192.168.56.101",
+        port=830,
+        username="cisco",
+        password="cisco123!",
+        hostkey_verify=False
+    )
+    [cite_start]
+
+
+### 4. Фильтрация данных (YANG модели)
+[cite_start]**Вопрос:** Зачем использовать фильтры в `get_config()`?[cite: 781].
+* [cite_start]**Ответ:** Без фильтра устройство присылает сотни строк XML со всеми возможными данными[cite: 707]. [cite_start]Использование фильтра (например, для модели `Cisco-IOS-XE-native`) значительно сокращает объем вывода и упрощает поиск нужной информации[cite: 799, 800].
+
+### 5. Сценарий ошибки: Дублирование IP
+[cite_start]**Проблема (Часть 5, Шаг 3):** Вы пытаетесь создать `Loopback 2` с тем же IP (`10.1.1.1`), что и на `Loopback 1`[cite: 875].
+* [cite_start]**Результат:** Python выдаст ошибку `ncclient.operations.rpc.RPCError: inconsistent value`[cite: 883].
+* **Важный вывод:** NETCONF работает транзакционно. [cite_start]Если одна из команд в блоке `<config>` вызывает ошибку (например, конфликт IP), **ни одна** часть этой конфигурации не будет применена к устройству[cite: 883].
+
+---
+
+### Резюме полного решения (Part 6)
+[cite_start]Ниже представлен итоговый скрипт, который объединяет все задачи лабы: чтение конфигурации, фильтрация, изменение имени хоста и создание интерфейса[cite: 887, 889].
+
+```python
+from ncclient import manager
+import xml.dom.minidom
+
+# 1. Подключение
+m = manager.connect(
+    host="192.168.56.101", port=830, 
+    username="cisco", password="cisco123!", 
+    hostkey_verify=False
+)
+
+# 2. Получение нативной конфигурации (с фильтром)
+netconf_filter = """
+<filter>
+ <native xmlns="http://cisco.com/ns/yang/Cisco-IOS-XE-native" />
+</filter>
+"""
+reply = m.get_config(source="running", filter=netconf_filter)
+print(xml.dom.minidom.parseString(reply.xml).toprettyxml())
+
+# 3. Изменение Hostname
+new_host = """
+<config>
+ <native xmlns="http://cisco.com/ns/yang/Cisco-IOS-XE-native">
+ <hostname>CSR1kv-New</hostname>
+ </native>
+</config>
+"""
+m.edit_config(target="running", config=new_host)
